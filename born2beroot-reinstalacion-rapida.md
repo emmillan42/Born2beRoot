@@ -77,10 +77,31 @@ Elige **Install** (no Graphical).
 
 **Resto:**
 - Mirror: Spain → `deb.debian.org`, proxy vacío. Popularity contest: No.
-- **Software selection:** desmarca todo lo gráfico. Marca **SSH server** y **standard system utilities**. **No** marques *web server*.
+- **Software selection:** desmarca todo lo gráfico y **no** marques *web server*. Marcar o no **SSH server** depende del camino que elijas en la sección 3 (camino 1: marcarlo; camino 2: no marcar nada).
 - GRUB en `/dev/sda`.
 
 ## 3. Pasar y ejecutar el script
+
+Hay **dos caminos**. Los dos terminan con la misma VM; solo cambia qué marcas en el instalador de Debian y quién instala los paquetes.
+
+| | **Camino 1: el script instala** (sección 3) | **Camino 2: tú instalas** (sección 3-bis) |
+|---|---|---|
+| *Software selection* en el instalador de Debian | Marcas **SSH server** (*standard system utilities* es opcional) | **No marcas nada** |
+| Script que usas | `setup_b2br.sh` | `setup_b2br_noinstall.sh` |
+| `openssh-server` | Lo instala el **instalador de Debian** | Lo instalas **tú a mano** en la consola, con `apt` |
+| `sudo` | Lo instala el **script** (`apt`) | Lo instalas **tú a mano** |
+| `ufw` | Lo instala el **script** (`apt`) | Lo instalas **tú a mano** |
+| `libpam-pwquality` | Lo instala el **script** (`apt`) | Lo instalas **tú a mano** |
+| `cron` | Ya viene en la base; el script lo comprueba | Ya viene en la base; el script lo comprueba |
+| `vim` (opcional) | Lo instala el script | No se instala (usas `nano`) |
+| Acceso por SSH para copiar el script | Desde el primer arranque (regla temporal `tmp22`, 2222→22) | Después de instalar `openssh-server` a mano (entonces escucha en el 22 y entras por `tmp22`) |
+| Qué hace el script | Instala lo que falte y **configura** | Solo **configura**; si falta un paquete, se detiene y te dice cuál |
+| Duración | Más (el script ejecuta `apt`) | Menos el script, pero la instalación a mano la haces antes |
+
+Notas:
+- El instalador de Debian solo puede darte `openssh-server`. `sudo`, `ufw` y `libpam-pwquality` no los instala ninguna casilla (esto lo afirmo por conocimiento del instalador; se puede comprobar en la VM con `dpkg -s <paquete>`).
+- Variante del camino 2: si marcas SSH server pero usas `noinstall`, solo instalas a mano `sudo ufw libpam-pwquality`.
+- Los paquetes son necesarios por lo que pide el subject: SSH en el 4242 y sin root, UFW, sudo con reglas, política de contraseñas. Lo único que se evalúa es el estado final de la VM, no cómo llegaste a él.
 
 Tras el reinicio, ⬛ CONSOLA: escribe la frase de paso de LUKS. Después:
 
@@ -117,7 +138,7 @@ ssh root@localhost -p 4242          # debe dar Permission denied
 
 Esta versión **no instala nada**: solo configura. Si falta algún paquete, se detiene y te dice cuál.
 
-1. En la instalación de Debian **no marques nada** en *Software selection* (ni SSH server ni standard system utilities).
+1. En la instalación de Debian puedes **no marcar nada** en *Software selection* (ni SSH server ni standard system utilities); así los paquetes los instalas tú.
 2. Primer arranque, ⬛ **CONSOLA**, como 🔴 root:
    ```
    su -
