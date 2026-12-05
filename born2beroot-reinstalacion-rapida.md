@@ -408,3 +408,35 @@ Hostname: `sudo nano /etc/hostname`, `sudo nano /etc/hosts` (línea `127.0.1.1`)
 - `sed -i -E 's/^#?Port .*/Port 4242/'` significa: en la línea que empieza por `Port` (comentada o no), sustitúyela entera por `Port 4242`.
 - El mensaje de sudo es `Wrong password. Try again.` (en inglés). Cámbialo en el script si prefieres otro.
 - `/etc/ssh/ssh_config` es del **cliente**: no hay que tocarlo. El puerto del servidor se configura en `sshd_config`.
+
+## 9. Ensayo rápido y bonus (añadido el 5-dic)
+
+### 9.1 Ensayo rápido sin sufrir el NFS de `sgoinfre`
+
+`~/sgoinfre` es un montaje **NFS**: copiar o calcular el sha1 de un `.vdi` de ~3,8 GB tardó ~10 min cada vez. Sustituye los pasos A y B de la sección 8 por esto (🖥️ CLUSTER); la VM de ensayo corre sobre disco **local**:
+```
+dd if=/media/emmmilla/KINGSTON/Born2beRoot-Bonus.vdi of=/dev/null bs=1M count=500 status=progress   # ≈460 MB/s
+mkdir -p /tmp/ensayo
+time cp /media/emmmilla/KINGSTON/Born2beRoot-Bonus.vdi /tmp/ensayo/Ensayo.vdi      # ≈28 s
+time sha1sum /tmp/ensayo/Ensayo.vdi | cut -d' ' -f1                                # ≈28 s; debe ser la firma
+cat signature.txt
+```
+- El pendrive es solo **origen**: nunca registres ni arranques su `.vdi` (cambiaría su sha1).
+- En 🪟 VirtualBox: New, ISO `<not selected>`, Skip Unattended, 2048 MB, **2 CPU** (por defecto sale 1 y `#vCPU` mostrará 1), sin EFI, disco existente `/tmp/ensayo/Ensayo.vdi`, red NAT con reenvío 4242→4242 y 8080→80, sin snapshots.
+- `/tmp` es local a esa máquina del cluster: al terminar, **Remove Only** en VirtualBox y `rm -rf /tmp/ensayo`. Tu `/home` tiene solo ~4,7 GB: no copies `.vdi` ahí.
+- Diagnóstico si va lento: `df -hT ~/sgoinfre ~ /tmp` (tipo de sistema de ficheros), `uptime; free -h`, `cat /proc/pressure/io` (valores por encima de 30-40 = E/S saturada).
+
+### 9.2 Orden del simulacro (versión corta)
+
+Arranque (frase de LUKS) → `os-release`, `lsblk`, `dpkg` (sin entorno gráfico) → `aa-status`, `ufw status`, `systemctl status ssh`, `getent group`, `sshd -T` → SSH desde el cluster (root denegado) → sudo (3 fallos) y logs → usuario y grupo `evaluating` con prueba de contraseña débil y limpieza → UFW 8080 → hostname y cron comentado con **un solo reinicio** → monitoring (script, cron cada minuto) → bonus (sección 9.3).
+(En el `dpkg ... | grep gnome` aparece `libxml2` por la descripción *GNOME XML library*: es una biblioteca, no un entorno gráfico.)
+
+### 9.3 Bonus (WordPress + fail2ban) en la VM
+
+El procedimiento completo, la configuración y las preguntas de defensa están en la sección 12 de `claude/born2beroot-pasos-y-guia.md`. Resumen de lo que se hizo sobre una **copia** de la RC B (`Born2beBonus`):
+1. `apt install lighttpd php-cgi php-mysql php-xml mariadb-server` y `lighty-enable-mod fastcgi fastcgi-php`; reiniciar lighttpd.
+2. `mariadb-secure-installation`; crear la base `bonus` y un usuario con privilegios solo sobre ella (`GRANT ... ON bonus.* TO ...;`, con `;` y comillas).
+3. Descargar WordPress en `/var/www/html`, `chown -R www-data:www-data`, `wp-config.php` con los datos de la base y permisos 640.
+4. `ufw allow 80`; en 🪟 VirtualBox, reenvío 8080→80; probar `http://localhost:8080`.
+5. `apt install fail2ban`; `/etc/fail2ban/jail.local` con la jail `sshd` (puerto 4242, `maxretry 3`, `findtime 10m`, `bantime 2m`, `ignoreip` con `10.0.2.2`); reiniciar y comprobar con `fail2ban-client status sshd`.
+6. Apagar, copiar, calcular el sha1 y rehacer `signature.txt` (sección 6): el `.vdi` cambió.

@@ -1,4 +1,4 @@
-# Born2beRoot — guía de estudio y defensa (v2)
+# Born2beRoot — guía de estudio y defensa (v3, con bonus)
 
 Referencias: subject v5.2 (PDF) + hoja de correcciones (zip). Login: `emmmilla` → hostname `emmmilla42`, usuario `emmmilla`.
 Las evaluaciones se hacen en el ordenador del estudiante evaluado (cluster 42 Madrid). El evaluador duplica el `.vdi` en otra carpeta y arranca la copia.
@@ -32,7 +32,7 @@ Reglas rápidas:
 | Snapshots | Ninguno (el scale exige ninguno al empezar) |
 | Configuración | Hecha a mano el primer día y reproducida con `setup_b2br.sh` (ver sección 6) |
 | Copias | `.vdi` maestro + backup en sgoinfre + pendrive KINGSTON, mismo `sha1` |
-| Firma (sha1 del `.vdi` final, RC B del 2-dic) | `b1c864222ef9ed2c7e82d94c37ebe81694bf24da` (en `signature.txt`). RC A (opción A, 28-nov): `4bfa67ca67435ad2398d325b4cfe03d78bc7e16c` |
+| Firma (sha1 del `.vdi` entregado, **versión con bonus**, 4-dic) | `9da5c4669513d921aea8cc78d9a65a53351be5f1` (en `signature.txt`). Versiones sin bonus: RC B (opción B, 2-dic) `b1c864222ef9ed2c7e82d94c37ebe81694bf24da`; RC A (opción A, 28-nov) `4bfa67ca67435ad2398d325b4cfe03d78bc7e16c` |
 
 ⚠️ **No arrancar nunca el `.vdi` maestro tras calcular la firma**: el sha1 cambia en cuanto la VM arranca. Los ensayos se hacen sobre una copia.
 
@@ -437,7 +437,7 @@ cat /etc/os-release | head -n 3                         # Debian GNU/Linux 13 (t
 lsblk                                                   # particiones y LVM
 dpkg -l | grep -Ei 'xorg|xserver|wayland|gnome'         # vacío: sin entorno gráfico
 sudo aa-status | head -n 1                              # AppArmor cargado
-sudo ufw status                                         # active, solo 4242 (v4 y v6)
+sudo ufw status                                         # active, 4242 (v4 y v6); en la versión con bonus, también 80 (avísalo al evaluador)
 sudo systemctl status ssh                               # active (running), puerto 4242
 getent group sudo user42                                # emmmilla en ambos
 sudo sshd -T | grep -Ei '^(port|permitrootlogin)'       # port 4242 / permitrootlogin no
@@ -551,7 +551,10 @@ Si el 4242 del host no entrega la conexión (`kex_exchange_identification`), usa
 | `VBoxManage: command not found` | Se ejecutó dentro de la VM | VirtualBox solo existe en el cluster |
 | `sha1sum` del pendrive "coincide" sin haber releído el disco | Lectura desde la caché de RAM | `sync`, desmontar y montar de nuevo antes de calcular el sha1 |
 
-## 11. Estado y pendiente (cierre del 29-nov)
+## 11. Estado y pendiente (histórico del 29-nov)
+
+> **Actualización 5-dic:** todo lo de esta sección está hecho. Se entregó la versión con bonus (firma `9da5c466…`) y la primera evaluación fue excelente. El estado vigente está en `claude/born2beroot-estado-y-plan.md`; el bonus, en la sección 12.
+
 
 **Verificado en la copia `Ensayo`:** revisión inicial (lsblk, sin entorno gráfico, AppArmor, UFW 4242, `ssh` activo, grupos, `sshd -T`), SSH desde el cluster (root denegado, `ssh -T ... sudo ls` exige tty), monitoring por consola y por cron `*/10`, usuario y grupo `evaluating` (`chage -l` 2/30/7; limpieza con `userdel -r`), sudo con 3 fallos y mensaje personalizado.
 
@@ -566,3 +569,72 @@ Si el 4242 del host no entrega la conexión (`kex_exchange_identification`), usa
 - Medir con `time` la copia y el `sha1sum`, y validar el pendrive tras desmontar y montar.
 - `README.md` y `signature.txt` en el repositorio (`git ls-files`, clone limpio).
 - Bonus solo si lo obligatorio es perfecto (2-3 h; cambia el `.vdi` y obliga a rehacer copias y firma).
+
+## 12. Bonus — WordPress + servicio libre (fail2ban)
+
+El bonus se hizo sobre una copia (`Born2beBonus`) de la RC B. Solo se evalúa si lo obligatorio es perfecto. Cambia el `.vdi`, por eso la firma entregada es la del bonus.
+
+### 12.1 Qué hay instalado y por qué
+
+| Pieza | Qué hace | Detalle |
+|---|---|---|
+| **lighttpd** | Servidor web ligero | Sirve `/var/www/html` en el puerto 80 (v4 y v6) |
+| **PHP por FastCGI** | Ejecuta el código PHP de WordPress | `php-cgi` + módulos `fastcgi` y `fastcgi-php` (`lighty-enable-mod`); extensiones `php-mysql` y `php-xml` |
+| **MariaDB 11.8** | Base de datos de WordPress | Escucha **solo en 127.0.0.1:3306** (no accesible desde fuera); `mariadb-secure-installation`; base `bonus` y usuario con privilegios **solo sobre esa base** |
+| **WordPress** | Gestor de contenidos | En `/var/www/html`, propietario `www-data`; `wp-config.php` con permisos 640 |
+| **UFW** | Cortafuegos | `ufw allow 80` además del 4242 |
+| **VirtualBox** | Acceso desde el cluster | Reenvío NAT 8080→80: `http://localhost:8080` |
+| **fail2ban 1.1.0** | Servicio de libre elección | Banea IPs con intentos fallidos de SSH |
+
+Pila: lighttpd (web) + PHP (lenguaje) + MariaDB (datos) = un «LLMP/LEMP» con lighttpd en lugar de Nginx.
+
+### 12.2 fail2ban: configuración y por qué
+
+`/etc/fail2ban/jail.local` (anula a `jail.conf`; no se edita `jail.conf` porque un `apt upgrade` lo puede sobrescribir). Directivas relevantes de la jail `sshd`: `enabled = true`, `port = 4242`, `maxretry = 3`, `findtime = 10m`, `bantime = 2m`, `ignoreip` con `10.0.2.2`.
+
+- **Cómo funciona:** lee el registro de `sshd` (backend `journal`, porque en trixie no hay `auth.log`), cuenta los fallos por IP y, si hay 3 dentro de 10 minutos, crea una regla de firewall que bloquea esa IP 2 minutos.
+- **`ignoreip 10.0.2.2`:** es la IP de tu PC vista desde la VM (NAT de VirtualBox). Protege las pruebas del evaluador (`ssh root@localhost -p 4242` con fallos): sin ella, los fallos de root desde su PC banearían su propia conexión.
+- **`ignoreself`:** por defecto fail2ban ignora las IP de la propia VM. Para demostrar un baneo desde dentro de la VM hay que desactivarlo en caliente: `sudo fail2ban-client set sshd ignoreself false` (solo hasta reiniciar).
+- El filtro ya reconoce `sshd-session` (OpenSSH 10). Una hipótesis inicial de que no lo reconocía era falsa: `fail2ban-regex` lo desmintió; la causa era `ignoreself`.
+
+### 12.3 Comprobaciones en vivo
+
+⬛ CONSOLA:
+```
+systemctl is-active lighttpd mariadb fail2ban              # active ×3
+sudo ss -tlnp | grep -E ':80|:3306|:4242'                  # lighttpd :80, mariadb 127.0.0.1:3306, sshd :4242
+sudo fail2ban-client status sshd                           # jail activa
+sudo fail2ban-client set sshd ignoreself false
+ssh -p 4242 prueba@10.0.2.15                               # fallar 3 contraseñas: el ssh se queda colgado = baneo
+sudo fail2ban-client status sshd                           # Currently banned: 1 (10.0.2.15)
+sudo fail2ban-client set sshd unbanip 10.0.2.15            # o esperar los 2 min de bantime
+```
+🖥️ CLUSTER (navegador): `http://localhost:8080` (web) y `http://localhost:8080/wp-admin` (panel con el admin).
+
+### 12.4 Preguntas de defensa del bonus
+
+| Pregunta | Respuesta breve |
+|---|---|
+| ¿Qué es un servidor web? ¿Por qué lighttpd? | Atiende peticiones HTTP y devuelve páginas. lighttpd es ligero y consume poca RAM, adecuado para una VM de 2 GB |
+| ¿Qué es FastCGI? | Protocolo por el que el servidor web delega la ejecución de PHP en un proceso aparte (`php-cgi`) y recibe el resultado |
+| ¿Por qué MariaDB solo en 127.0.0.1? | Solo WordPress, que está en la misma máquina, necesita acceder; abrirla al exterior ampliaría la superficie de ataque |
+| ¿Por qué un usuario de base de datos propio con privilegios solo sobre `bonus`? | Mínimo privilegio: si WordPress se compromete, no se toca el resto de bases |
+| ¿Por qué `wp-config.php` con 640 y propietario `www-data`? | Contiene la contraseña de la base de datos: solo lo lee el servicio web, no otros usuarios |
+| ¿Para qué `mariadb-secure-installation`? | Quita usuarios anónimos, la base de prueba y el acceso remoto de root |
+| ¿Por qué se abre el puerto 80 si el subject pide solo el 4242? | Es la parte del bonus: WordPress necesita HTTP. En la parte obligatoria solo está el 4242; el 80 está documentado en el README |
+| ¿Qué hace fail2ban y por qué lo elegiste? | Banea IPs tras fallos repetidos de SSH. Es sencillo de demostrar y refuerza el SSH del subject |
+| ¿Qué es `ignoreip` y por qué `10.0.2.2`? | Lista blanca de IPs que nunca se banean; `10.0.2.2` es el PC anfitrión visto desde la VM por NAT, así que protege las pruebas del evaluador |
+| ¿Qué es `ignoreself` y por qué lo desactivaste? | Opción que hace que fail2ban ignore las IPs de la propia máquina; se desactiva en caliente solo para demostrar un baneo desde la VM |
+| ¿Dónde está la configuración de fail2ban? | `/etc/fail2ban/jail.local` (anula `jail.conf`) |
+| ¿Por qué el bonus cambió la firma? | El bonus se hizo sobre una copia que se arrancó y se modificó, y el sha1 depende del contenido del `.vdi`; se rehízo la firma con el `.vdi` final |
+
+### 12.5 Problemas vividos con el bonus
+
+| Síntoma | Causa y solución |
+|---|---|
+| `mysql_secure_installation: command not found` | En MariaDB 11.8 se llama `mariadb-secure-installation` |
+| SQL sin efecto o `ERROR 1044` | Faltaban `;`/comillas en la sentencia, o el `GRANT` iba a otro usuario. Rehacer con la sentencia completa para el usuario correcto |
+| fail2ban no arranca y dice que no encuentra el socket | Se pegó texto de un comando (`sudo nano ...`) dentro de `jail.local`; error de parseo. Quitar la línea |
+| Los tests de fail2ban a 10.0.2.15 no banean | `ignoreself` activo por defecto: `sudo fail2ban-client set sshd ignoreself false` |
+| Error de RSS en el panel de WordPress tras instalar `php-xml` | Caché del panel; no requerido por el subject |
+| Copiar o calcular el sha1 de un `.vdi` tarda ~10 min | `~/sgoinfre` es NFS compartido. Leer del pendrive y copiar a `/tmp` (≈28 s) |
